@@ -64,6 +64,7 @@ class MainActivity : Activity() {
         const val R_FAV = 3
         const val R_HIST = 4
         const val R_BACKUP = 5
+        const val R_TPL = 6
         const val REQ_IMPORT_PROMPTS = 10
         const val REQ_EXPORT = 11
         const val REQ_IMPORT_BACKUP = 12
@@ -117,6 +118,7 @@ class MainActivity : Activity() {
                     com.arnold.promptsvideo.R.id.nav_gen -> R_GEN
                     com.arnold.promptsvideo.R.id.nav_fav -> R_FAV
                     com.arnold.promptsvideo.R.id.nav_hist -> R_HIST
+                    com.arnold.promptsvideo.R.id.nav_tpl -> R_TPL
                     else -> R_BACKUP
                 }
                 render()
@@ -266,6 +268,7 @@ class MainActivity : Activity() {
             R_GEN -> buildGenerator()
             R_FAV -> buildFavorites()
             R_HIST -> buildHistory()
+            R_TPL -> buildTemplates()
             else -> buildBackup()
         }
         content.addView(v)
@@ -282,7 +285,8 @@ class MainActivity : Activity() {
             if (k in existing) continue
             existing.add(k)
             val allTags = (tags + extraTags).distinctBy { TextUtil.norm(it) }.toMutableList()
-            data.prompts.add(0, Prompt(text = t, tags = allTags, parts = Splitter.split(t)))
+            val parts = if (allTags.any { TextUtil.norm(it) == "plantilla" }) mutableListOf(Part(t, Cat.OTROS)) else Splitter.split(t)
+            data.prompts.add(0, Prompt(text = t, tags = allTags, parts = parts))
             added++
         }
         if (added > 0) save()
@@ -417,7 +421,9 @@ class MainActivity : Activity() {
                 val changed = newText != p.text
                 p.text = newText
                 p.tags = parseTags(tags.text.toString())
-                if (changed || resplit.isChecked || p.parts.isEmpty()) p.parts = Splitter.split(newText)
+                if (changed || resplit.isChecked || p.parts.isEmpty()) {
+                    p.parts = if (p.isTemplate()) mutableListOf(Part(newText, Cat.OTROS)) else Splitter.split(newText)
+                }
                 save(); render()
             }
             .setNegativeButton("Cancelar", null)
@@ -724,6 +730,8 @@ class MainActivity : Activity() {
                         imported.history.filter { it.id !in hids }.forEach { data.history.add(it) }
                         data.history.sortByDescending { it.created }
                     }
+                    // Los prompts de plantilla precargados se vuelven a agregar si el respaldo no los traía.
+                    try { Store.addTemplates(data, tplCatalog()) } catch (e: Exception) {}
                     save()
                     toast("Respaldo importado: " + data.prompts.size + " prompts")
                     render()
@@ -747,4 +755,19 @@ class MainActivity : Activity() {
         }
         startActivity(Intent.createChooser(i, "Compartir prompt"))
     }
+
+    // Acceso para la pantalla de plantillas (TemplatesUi.kt)
+    internal fun dpv(v: Int) = dp(v)
+    internal fun tvv(s: String, size: Float = 15f, color: Int = TEXT, bold: Boolean = false) = tv(s, size, color, bold)
+    internal fun btnv(label: String, primary: Boolean = false, color: Int? = null, onClick: () -> Unit) = btn(label, primary, color, onClick)
+    internal fun rowv(vararg views: View) = row(*views)
+    internal fun cardv() = card()
+    internal fun chipv(label: String, selected: Boolean, onClick: () -> Unit) = chip(label, selected, ACCENT, onClick)
+    internal fun chipRowv(chips: List<View>) = chipRow(chips)
+    internal fun toastv(s: String) = toast(s)
+    internal fun savev() = save()
+    internal fun copyv(s: String) = copy(s)
+    internal fun sharev(s: String) = share(s)
+    internal fun dataRef() = data
+    internal fun rerender() = render()
 }

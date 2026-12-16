@@ -50,7 +50,12 @@ class AppData {
     var prompts: MutableList<Prompt> = mutableListOf()
     var history: MutableList<GenItem> = mutableListOf()
     var seeded: Boolean = false
+    /** Ids de prompts de plantilla ya agregados alguna vez (para no volver a agregarlos si el usuario los borra). */
+    var templatesAdded: MutableSet<String> = mutableSetOf()
+    var templatesSeeded: Boolean = false
 }
+
+fun Prompt.isTemplate(): Boolean = tags.any { TextUtil.norm(it) == "plantilla" }
 
 object TextUtil {
     fun norm(s: String): String {

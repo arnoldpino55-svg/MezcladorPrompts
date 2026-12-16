@@ -9,6 +9,9 @@ object Store {
     private const val FILE = "promptsvideo_data.json"
 
     fun load(ctx: Context): AppData {
+        val catalog = try {
+            TplCatalog.parse(ctx.assets.open("plantillas.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
+        } catch (e: Exception) { null }
         val f = File(ctx.filesDir, FILE)
         val data = if (f.exists()) {
             try { fromJson(f.readText()) } catch (e: Exception) { AppData() }
@@ -18,7 +21,32 @@ object Store {
             data.seeded = true
             save(ctx, data)
         }
+        if (catalog != null && addTemplates(data, catalog)) save(ctx, data)
         return data
+    }
+
+    /**
+     * Agrega a la biblioteca los prompts de plantilla que todavía no se agregaron, sin tocar lo que ya existe.
+     * Los prompts de plantilla no se separan en partes (quedan como una sola parte en «Otros»),
+     * así los prompts largos no llenan el generador con fragmentos.
+     */
+    fun addTemplates(data: AppData, catalog: TplCatalog): Boolean {
+        var changed = false
+        val texts = data.prompts.map { TextUtil.normalizePrompt(it.text) }.toMutableSet()
+        for (t in catalog.prompts) {
+            if (t.id in data.templatesAdded) continue
+            data.templatesAdded.add(t.id)
+            changed = true
+            val k = TextUtil.normalizePrompt(t.text)
+            if (k in texts) continue
+            texts.add(k)
+            val tags = mutableListOf("plantilla", catalog.label(t.cat))
+            val parts = mutableListOf(Part(t.text, Cat.OTROS))
+            if (t.neg.isNotBlank()) parts.add(Part(t.neg, Cat.NEGATIVO))
+            data.prompts.add(Prompt(id = "tpl_" + t.id, text = t.text, tags = tags, parts = parts))
+        }
+        if (!data.templatesSeeded) { data.templatesSeeded = true; changed = true }
+        return changed
     }
 
     fun save(ctx: Context, data: AppData) {
@@ -34,6 +62,8 @@ object Store {
         root.put("app", "MezcladorPrompts")
         root.put("version", 1)
         root.put("seeded", d.seeded)
+        root.put("templatesSeeded", d.templatesSeeded)
+        root.put("templatesAdded", JSONArray(d.templatesAdded.toList()))
         val pa = JSONArray()
         for (p in d.prompts) {
             val o = JSONObject()
@@ -77,6 +107,9 @@ object Store {
         val root = JSONObject(json)
         val d = AppData()
         d.seeded = root.optBoolean("seeded", true)
+        d.templatesSeeded = root.optBoolean("templatesSeeded", false)
+        val ta = root.optJSONArray("templatesAdded")
+        if (ta != null) for (i in 0 until ta.length()) d.templatesAdded.add(ta.optString(i))
         val pa = root.optJSONArray("prompts") ?: JSONArray()
         for (i in 0 until pa.length()) {
             val o = pa.optJSONObject(i) ?: continue

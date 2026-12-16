@@ -31,6 +31,8 @@ object Generator {
         for (c in Cat.entries) { res[c] = mutableListOf(); seen[c] = mutableSetOf() }
         for (p in prompts) {
             if (!promptMatchesTags(p, tags, all)) continue
+            // Sin filtro de etiquetas, los prompts de plantilla no se mezclan con los de video.
+            if (tags.isEmpty() && p.isTemplate()) continue
             for (part in p.parts) {
                 val k = TextUtil.key(part.text)
                 if (k.isEmpty()) continue

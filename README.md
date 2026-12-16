@@ -8,3 +8,6 @@ App Android (sin IA, sin internet) para crear prompts nuevos de imagen a video m
 - Favoritos, Historial, Respaldo JSON (exportar/importar).
 
 Compilar: `./gradlew :app:testDebugUnitTest :app:assembleDebug`
+
+## 1.1 Plantillas desde video
+Nueva pestaña «Plantillas»: guía, 25 prompts de plantillas de identidad precargados (etiqueta «plantilla») y constructor de prompts de plantilla sin IA.
