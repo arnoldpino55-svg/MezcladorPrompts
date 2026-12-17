@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/nav_lib" android:icon="@drawable/ic_lib" android:title="Biblioteca" />
-    <item android:id="@+id/nav_gen" android:icon="@drawable/ic_gen" android:title="Generar" />
     <item android:id="@+id/nav_tpl" android:icon="@drawable/ic_tpl" android:title="Plantillas" />
+    <item android:id="@+id/nav_gen" android:icon="@drawable/ic_gen" android:title="Generar" />
     <item android:id="@+id/nav_fav" android:icon="@drawable/ic_star" android:title="Favoritos" />
     <item android:id="@+id/nav_hist" android:icon="@drawable/ic_hist" android:title="Historial" />
-    <item android:id="@+id/nav_backup" android:icon="@drawable/ic_backup" android:title="Respaldo" />
 </menu>

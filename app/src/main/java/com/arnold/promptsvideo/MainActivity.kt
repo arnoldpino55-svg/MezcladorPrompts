@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var data: AppData
     private lateinit var content: FrameLayout
     private lateinit var nav: BottomNavigationView
+    private lateinit var backupBtn: Button
     private var tab = R_LIB
 
     // Biblioteca
@@ -100,9 +101,21 @@ class MainActivity : Activity() {
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(TEXT)
-            setPadding(dp(16), dp(14), dp(16), dp(6))
+            setPadding(dp(16), dp(8), dp(8), dp(8))
         }
-        root.addView(header)
+        // Respaldo vive en la barra superior: la barra inferior admite como máximo 5 pestañas.
+        backupBtn = btn("💾 Respaldo") {
+            tab = R_BACKUP
+            render()
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), dp(10), 0)
+        }
+        headerRow.addView(header, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(backupBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(headerRow)
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -119,10 +132,17 @@ class MainActivity : Activity() {
                     com.arnold.promptsvideo.R.id.nav_fav -> R_FAV
                     com.arnold.promptsvideo.R.id.nav_hist -> R_HIST
                     com.arnold.promptsvideo.R.id.nav_tpl -> R_TPL
-                    else -> R_BACKUP
+                    else -> R_HIST
                 }
                 render()
                 true
+            }
+            // Si se está viendo Respaldo y se toca la pestaña que ya estaba marcada, vuelve a esa pestaña.
+            setOnItemReselectedListener {
+                if (tab == R_BACKUP) {
+                    tab = tabForNavId(it.itemId)
+                    render()
+                }
             }
         }
         root.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -261,7 +281,17 @@ class MainActivity : Activity() {
         return sv
     }
 
+    private fun tabForNavId(id: Int): Int = when (id) {
+        com.arnold.promptsvideo.R.id.nav_lib -> R_LIB
+        com.arnold.promptsvideo.R.id.nav_gen -> R_GEN
+        com.arnold.promptsvideo.R.id.nav_fav -> R_FAV
+        com.arnold.promptsvideo.R.id.nav_tpl -> R_TPL
+        else -> R_HIST
+    }
+
     private fun render() {
+        if (::backupBtn.isInitialized) backupBtn.background = rounded(if (tab == R_BACKUP) ACCENT else CARD2, 12)
+        if (::backupBtn.isInitialized) backupBtn.setTextColor(if (tab == R_BACKUP) Color.parseColor("#0B1A33") else TEXT)
         content.removeAllViews()
         val v = when (tab) {
             R_LIB -> buildLibrary()
