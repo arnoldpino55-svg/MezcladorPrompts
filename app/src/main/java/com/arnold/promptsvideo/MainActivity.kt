@@ -52,6 +52,9 @@ class MainActivity : Activity() {
     private val rules = mutableMapOf<Cat, CatRule>()
     private var genCount = 5
     private val genTags = mutableSetOf<String>()
+    private var genMode = GenMode.TOMA_FIEL
+    private var genBaseId: String? = null
+    private var genShowAdvanced = false
     private var results = mutableListOf<GenItem>()
     private var generatedOnce = false
 
@@ -450,6 +453,17 @@ class MainActivity : Activity() {
             btn("Copiar ES", primary = true) { copy(p.full("es")) },
             btn("Copiar EN", primary = true) { copy(p.full("en")) }
         ))
+        if (!p.isTemplate()) {
+            c.addView(row(
+                btn("🎬 Crear tomas", primary = false, color = ACCENT2) {
+                    genMode = GenMode.TOMA_FIEL
+                    genBaseId = p.id
+                    tab = R_GEN
+                    nav.selectedItemId = com.arnold.promptsvideo.R.id.nav_gen
+                    doGenerate()
+                }
+            ))
+        }
         c.addView(row(
             btn(if (p.favorite) "★" else "☆", color = GOLD) { p.favorite = !p.favorite; save(); render() },
             btn("Compartir") { share(p.full(lang)) },
@@ -554,12 +568,77 @@ class MainActivity : Activity() {
     }
 
     // ---------- Generador ----------
+    private fun pickBasePrompt(nonTemplates: List<Prompt>) {
+        val lang = CombineState.viewLang
+        val labels = mutableListOf("Cualquier prompt tuyo")
+        nonTemplates.forEach { p ->
+            val snippet = p.textOf(lang).replace("\n", " ").trim()
+            labels.add(if (snippet.length > 72) snippet.take(72) + "…" else snippet)
+        }
+        val currentIdx = if (genBaseId == null) 0 else (nonTemplates.indexOfFirst { it.id == genBaseId } + 1).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Basado en:")
+            .setSingleChoiceItems(labels.toTypedArray(), currentIdx) { d, which ->
+                genBaseId = if (which == 0) null else nonTemplates[which - 1].id
+                d.dismiss()
+                render()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun buildGenerator(): View = scroll {
         addView(tv("Generar prompts nuevos", 17f, TEXT, true))
-        addView(tv("Elige para cada categoría: Aleatorio, Fijo (una parte concreta) o Excluir.", 13f, MUTED))
+        val isShot = genMode != GenMode.MEZCLA_LIBRE
+        addView(chipRow(listOf(
+            chip("🎬 Toma de video escrita", isShot, ACCENT2) {
+                if (genMode == GenMode.MEZCLA_LIBRE) { genMode = GenMode.TOMA_FIEL; render() }
+            },
+            chip("🧩 Mezcla libre", !isShot, ACCENT) {
+                if (genMode != GenMode.MEZCLA_LIBRE) { genMode = GenMode.MEZCLA_LIBRE; render() }
+            }
+        )))
+
+        val nonTemplates = data.prompts.filter { !it.isTemplate() }
+        if (genBaseId != null && nonTemplates.none { it.id == genBaseId }) genBaseId = null
+
+        if (isShot) {
+            val shotCard = card()
+            shotCard.addView(tv("Redacta tomas completas con sentido (en español e inglés) a partir de tus prompts.", 13f, MUTED))
+
+            val lang = CombineState.viewLang
+            val basePrompt = genBaseId?.let { id -> nonTemplates.firstOrNull { it.id == id } }
+            val baseLabel = if (basePrompt == null) "Cualquier prompt tuyo"
+            else basePrompt.textOf(lang).replace("\n", " ").trim().let { if (it.length > 64) it.take(64) + "…" else it }
+            shotCard.addView(tv("Basado en:", 14f, ACCENT, true).apply { setPadding(0, dp(8), 0, dp(2)) })
+            shotCard.addView(tv("$baseLabel  ▾", 14f, TEXT).apply {
+                background = rounded(CARD2, 10)
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                setOnClickListener { pickBasePrompt(nonTemplates) }
+            })
+
+            shotCard.addView(tv("Coherencia:", 14f, ACCENT, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+            shotCard.addView(chipRow(listOf(
+                chip("Fiel al original", genMode == GenMode.TOMA_FIEL, ACCENT2) { genMode = GenMode.TOMA_FIEL; render() },
+                chip("Escena nueva coherente", genMode == GenMode.TOMA_COHERENTE, ACCENT2) { genMode = GenMode.TOMA_COHERENTE; render() }
+            )))
+            shotCard.addView(tv(
+                if (genMode == GenMode.TOMA_FIEL) "Mantiene el sujeto y la escena del prompt elegido y varía plano, cámara, luz compatible, estilo y ritmo."
+                else "Combina escenas de tus prompts solo cuando coinciden en hora del día y entorno (sin mezclar día/noche ni interior/exterior).",
+                12f, MUTED
+            ).apply { setPadding(0, dp(2), 0, 0) })
+            addView(shotCard)
+
+            addView(tv((if (genShowAdvanced) "▾ " else "▸ ") + "Ajustes avanzados por categoría (opcional)", 13f, ACCENT).apply {
+                setPadding(dp(4), dp(8), dp(4), dp(4))
+                setOnClickListener { genShowAdvanced = !genShowAdvanced; render() }
+            })
+        } else {
+            addView(tv("Elige para cada categoría: Aleatorio, Fijo (una parte concreta) o Excluir.", 13f, MUTED))
+        }
 
         val pools = Generator.pool(data.prompts, genTags, false)
-        for (c in Cat.UI_ORDER) {
+        if (!isShot || genShowAdvanced) for (c in Cat.UI_ORDER) {
             val rule = rules[c]!!
             val pool = pools[c] ?: emptyList()
             val c0 = card()
@@ -647,7 +726,7 @@ class MainActivity : Activity() {
     }
 
     private fun doGenerate() {
-        val opts = GenOptions(count = genCount, rules = rules, tags = genTags)
+        val opts = GenOptions(count = genCount, rules = rules, tags = genTags, genMode = genMode, basePromptId = genBaseId)
         results = Generator.generate(data, opts).toMutableList()
         generatedOnce = true
         if (results.isNotEmpty()) {
@@ -765,7 +844,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancelar", null).show()
         })
         addView(tv("La app funciona sin internet y no usa inteligencia artificial. Nada sale de tu teléfono salvo lo que tú copies, compartas o exportes.", 12f, MUTED).apply { setPadding(0, dp(16), 0, 0) })
-        addView(tv("Mezclador de Prompts 1.3", 12f, MUTED))
+        addView(tv("Mezclador de Prompts 1.4", 12f, MUTED))
     }
 
     private var backupReplace = false

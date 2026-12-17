@@ -12,7 +12,11 @@ data class GenOptions(
     /** Etiquetas filtro; vacío = todos los prompts. */
     var tags: MutableSet<String> = mutableSetOf(),
     /** Si es true, el prompt debe tener todas las etiquetas; si es false, al menos una. */
-    var matchAllTags: Boolean = false
+    var matchAllTags: Boolean = false,
+    /** Modo de generación (en la UI parte en TOMA_FIEL; aquí por defecto MEZCLA_LIBRE por compatibilidad). */
+    var genMode: GenMode = GenMode.MEZCLA_LIBRE,
+    /** Id de un prompt específico de la biblioteca para usar como base (null = cualquiera). */
+    var basePromptId: String? = null
 )
 
 object Generator {
@@ -88,6 +92,7 @@ object Generator {
      * y duplicados dentro del mismo lote.
      */
     fun generate(data: AppData, opts: GenOptions, rnd: Random = Random.Default): List<GenItem> {
+        if (opts.genMode != GenMode.MEZCLA_LIBRE) return ShotComposer.generateShots(data, opts, rnd)
         val pools = pool(data.prompts, opts.tags, opts.matchAllTags)
         dict = bilingualDict(data.prompts)
         val existing = HashSet<String>()
