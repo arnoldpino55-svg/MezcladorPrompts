@@ -13,17 +13,20 @@ class TemplateTest {
     }
 
     @Test fun catalogContents() {
-        assertEquals(25, cat.prompts.size)
+        assertEquals(37, cat.prompts.size)
         val byCat = cat.prompts.groupingBy { it.cat }.eachCount()
         println(byCat)
-        assertEquals(4, byCat["rostro"]); assertEquals(4, byCat["giro"]); assertEquals(1, byCat["expresiones"])
-        assertEquals(3, byCat["editorial"]); assertEquals(2, byCat["360"]); assertEquals(5, byCat["afinar"])
-        assertEquals(3, byCat["nitidez"]); assertEquals(1, byCat["negativo"]); assertEquals(2, byCat["otros"])
+        assertEquals(5, byCat["rostro"]); assertEquals(6, byCat["cuerpo"]); assertEquals(2, byCat["expresiones"])
+        assertEquals(3, byCat["editorial"]); assertEquals(5, byCat["parejas"]); assertEquals(5, byCat["corregir"])
+        assertEquals(3, byCat["nitidez"]); assertEquals(2, byCat["negativos"]); assertEquals(6, byCat["guia"])
+        assertEquals(9, cat.categories.size)
+        // sin duplicados también en español
+        assertEquals(cat.prompts.size, cat.prompts.map { TextUtil.normalizePrompt(it.textEs) }.toSet().size)
         // sin duplicados
         assertEquals(cat.prompts.size, cat.prompts.map { TextUtil.normalizePrompt(it.text) }.toSet().size)
         // nada sugerente
         val bad = Regex("(?i)polera|topless|bikini|desnud|nude|shirtless|sexy|lingerie")
-        cat.prompts.forEach { assertFalse(it.id, bad.containsMatchIn(it.text)) }
+        cat.prompts.forEach { assertFalse(it.id, bad.containsMatchIn(it.text)); assertFalse(it.id, bad.containsMatchIn(it.textEs)) }
         // ranking: rostro empieza por el #1 (22 puntos)
         assertEquals("face", cat.prompts.filter { it.cat == "rostro" }.minByOrNull { it.order }!!.id)
     }

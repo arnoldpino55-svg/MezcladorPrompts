@@ -46,11 +46,39 @@ object Generator {
         prompts.flatMap { it.tags }.map { it.trim() }.filter { it.isNotEmpty() }
             .distinctBy { TextUtil.norm(it) }.sortedBy { it.lowercase() }
 
+    /** Textos conocidos en los dos idiomas (plantillas y prompts con ES y EN guardados). */
+    private var dict: Map<String, Bi> = emptyMap()
+
+    fun bilingualDict(prompts: List<Prompt>): Map<String, Bi> {
+        val m = HashMap<String, Bi>()
+        for (p in prompts) {
+            if (p.textEs.isNotBlank() && p.textEn.isNotBlank()) {
+                val b = Bi(p.textEs.trim(), p.textEn.trim())
+                m[TextUtil.key(p.textEs)] = b; m[TextUtil.key(p.textEn)] = b
+            }
+            if (p.negEs.isNotBlank() && p.negEn.isNotBlank()) {
+                val b = Bi(p.negEs.trim(), p.negEn.trim())
+                m[TextUtil.key(p.negEs)] = b; m[TextUtil.key(p.negEn)] = b
+            }
+        }
+        return m
+    }
+
+    /** Pasa una parte al idioma pedido: usa la versión guardada si existe, si no el glosario. */
+    fun piece(lang: String, s: String): String = dict[TextUtil.key(s)]?.get(lang) ?: Glossary.to(lang, s)
+
+    private fun join(pieces: List<String>): String {
+        var text = pieces.map { it.trim().trimEnd(',', '.', ';') }.filter { it.isNotEmpty() }.joinToString(", ")
+        if (text.isNotEmpty()) text = text.replaceFirstChar { it.uppercase() } + "."
+        return text
+    }
+
     private fun assemble(chosen: Map<Cat, String>, neg: String?): GenItem {
         val pieces = Cat.ORDER.mapNotNull { chosen[it] }.map { it.trim().trimEnd(',', '.', ';') }.filter { it.isNotEmpty() }
-        var text = pieces.joinToString(", ")
-        if (text.isNotEmpty()) text = text.replaceFirstChar { it.uppercase() } + "."
-        return GenItem(text = text, negative = neg?.trim()?.trimEnd(',', '.', ';') ?: "")
+        val n = neg?.trim()?.trimEnd(',', '.', ';') ?: ""
+        return GenItem(text = join(pieces), negative = n,
+            textEs = join(pieces.map { piece("es", it) }), textEn = join(pieces.map { piece("en", it) }),
+            negEs = if (n.isEmpty()) "" else piece("es", n).trim().trimEnd('.'), negEn = if (n.isEmpty()) "" else piece("en", n).trim().trimEnd('.'))
     }
 
     private fun sig(item: GenItem) = TextUtil.normalizePrompt(item.text) + "|" + TextUtil.normalizePrompt(item.negative)
@@ -61,6 +89,7 @@ object Generator {
      */
     fun generate(data: AppData, opts: GenOptions, rnd: Random = Random.Default): List<GenItem> {
         val pools = pool(data.prompts, opts.tags, opts.matchAllTags)
+        dict = bilingualDict(data.prompts)
         val existing = HashSet<String>()
         data.prompts.forEach { existing.add(TextUtil.normalizePrompt(it.text)) }
         data.history.forEach { existing.add(sig(it)) }
@@ -142,6 +171,15 @@ object Generator {
             "A city street at night, cars passing by with glowing headlights, rain on the pavement, aerial view, camera pans slowly to the right, neon lighting, cinematic, highly detailed. Negative prompt: blurry, low quality" to listOf("ciudad", "noche", "ejemplo"),
             "Un perro corriendo por un parque con árboles, plano medio, cámara en mano siguiendo al perro, luz de mañana, estilo documental, ritmo natural" to listOf("parque", "ejemplo")
         )
-        return samples.map { (t, tags) -> Prompt(text = t, tags = tags.toMutableList(), parts = Splitter.split(t)) }.toMutableList()
+        val other = mapOf(
+            0 to "Una persona caminando lentamente por una playa al atardecer, olas suaves en el fondo, plano general, dolly lento hacia adelante, iluminación de hora dorada, cinematográfico, realista, 4K, cámara lenta",
+            1 to "Una calle de la ciudad de noche, autos pasando con los focos encendidos, lluvia sobre el pavimento, vista aérea, la cámara hace un paneo lento a la derecha, iluminación de neón, cinematográfico, muy detallado. Prompt negativo: borroso, baja calidad",
+            2 to "A dog running through a park with trees, medium shot, handheld camera following the dog, morning light, documentary style, natural pace"
+        )
+        return samples.mapIndexed { i, (t, tags) ->
+            val p = Prompt(text = t, tags = tags.toMutableList(), parts = Splitter.split(t))
+            if (Lang.detect(t) == "es") { p.textEs = t; p.textEn = other[i]!! } else { p.textEn = t; p.textEs = other[i]!! }
+            p
+        }.toMutableList()
     }
 }

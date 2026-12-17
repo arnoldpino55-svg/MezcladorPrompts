@@ -30,20 +30,46 @@ object Store {
      * Los prompts de plantilla no se separan en partes (quedan como una sola parte en «Otros»),
      * así los prompts largos no llenan el generador con fragmentos.
      */
+    /** Nombres de categoría de las versiones 1.1 y 1.2 (se reemplazan por los nuevos al actualizar). */
+    val OLD_CAT_LABELS = setOf("Rostro 4×3", "Giro cuerpo 9:16", "Expresiones", "Editorial 16:9", "360°",
+        "Afinar rostro/cuerpo/ropa", "Nitidez", "Negativo", "Otras hojas y guía")
+
+    /** Deja un prompt de plantilla con el texto ES/EN y la categoría del catálogo actual. Devuelve true si cambió algo. */
+    fun syncTemplate(p: Prompt, t: TplPrompt, catalog: TplCatalog): Boolean {
+        val labels = OLD_CAT_LABELS.map { TextUtil.norm(it) }.toSet() + catalog.categories.map { TextUtil.norm(it.second) }
+        val keepTags = p.tags.filter { TextUtil.norm(it) != "plantilla" && TextUtil.norm(it) !in labels }
+        val tags = (listOf("plantilla", catalog.label(t.cat)) + keepTags).toMutableList()
+        val parts = mutableListOf(Part(t.text, Cat.OTROS))
+        if (t.neg.isNotBlank()) parts.add(Part(t.neg, Cat.NEGATIVO))
+        val same = p.text == t.text && p.textEn == t.text && p.textEs == t.textEs && p.negEn == t.neg && p.negEs == t.negEs &&
+            p.tags == tags && p.parts == parts
+        if (same) return false
+        p.text = t.text; p.textEn = t.text; p.textEs = t.textEs; p.negEn = t.neg; p.negEs = t.negEs
+        p.tags = tags; p.parts = parts
+        return true
+    }
+
     fun addTemplates(data: AppData, catalog: TplCatalog): Boolean {
         var changed = false
         val texts = data.prompts.map { TextUtil.normalizePrompt(it.text) }.toMutableSet()
         for (t in catalog.prompts) {
+            val k = TextUtil.normalizePrompt(t.text)
+            // Plantillas ya guardadas (de versiones anteriores): se actualizan con ES/EN y la nueva categoría, sin perder favoritos.
+            val existing = data.prompts.firstOrNull { it.id == "tpl_" + t.id }
+                ?: data.prompts.firstOrNull { it.isTemplate() && TextUtil.normalizePrompt(it.text) == k }
+            if (existing != null) {
+                if (syncTemplate(existing, t, catalog)) changed = true
+                if (data.templatesAdded.add(t.id)) changed = true
+                continue
+            }
             if (t.id in data.templatesAdded) continue
             data.templatesAdded.add(t.id)
             changed = true
-            val k = TextUtil.normalizePrompt(t.text)
             if (k in texts) continue
             texts.add(k)
-            val tags = mutableListOf("plantilla", catalog.label(t.cat))
-            val parts = mutableListOf(Part(t.text, Cat.OTROS))
-            if (t.neg.isNotBlank()) parts.add(Part(t.neg, Cat.NEGATIVO))
-            data.prompts.add(Prompt(id = "tpl_" + t.id, text = t.text, tags = tags, parts = parts))
+            val p = Prompt(id = "tpl_" + t.id, text = t.text)
+            syncTemplate(p, t, catalog)
+            data.prompts.add(p)
         }
         if (!data.templatesSeeded) { data.templatesSeeded = true; changed = true }
         return changed
@@ -60,7 +86,7 @@ object Store {
     fun toJson(d: AppData): String {
         val root = JSONObject()
         root.put("app", "MezcladorPrompts")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("seeded", d.seeded)
         root.put("templatesSeeded", d.templatesSeeded)
         root.put("templatesAdded", JSONArray(d.templatesAdded.toList()))
@@ -69,6 +95,9 @@ object Store {
             val o = JSONObject()
             o.put("id", p.id); o.put("text", p.text); o.put("created", p.created); o.put("favorite", p.favorite)
             o.put("tags", JSONArray(p.tags))
+            o.put("textEs", p.textEs); o.put("textEn", p.textEn)
+            if (p.negEs.isNotBlank()) o.put("negEs", p.negEs)
+            if (p.negEn.isNotBlank()) o.put("negEn", p.negEn)
             val parts = JSONArray()
             for (pt in p.parts) parts.put(JSONObject().put("text", pt.text).put("cat", pt.cat.key))
             o.put("parts", parts)
@@ -78,7 +107,8 @@ object Store {
         val ha = JSONArray()
         for (h in d.history) {
             ha.put(JSONObject().put("id", h.id).put("text", h.text).put("negative", h.negative)
-                .put("created", h.created).put("favorite", h.favorite))
+                .put("created", h.created).put("favorite", h.favorite)
+                .put("textEs", h.textEs).put("textEn", h.textEn).put("negEs", h.negEs).put("negEn", h.negEn))
         }
         root.put("history", ha)
         return root.toString(2)
@@ -119,14 +149,22 @@ object Store {
                 id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
                 text = text, tags = tagsOf(o), parts = partsOf(o, text),
                 created = o.optLong("created", System.currentTimeMillis()),
-                favorite = o.optBoolean("favorite", false)))
+                favorite = o.optBoolean("favorite", false),
+                textEs = o.optString("textEs"), textEn = o.optString("textEn"),
+                negEs = o.optString("negEs"), negEn = o.optString("negEn")).also { it.fillLangs() })
         }
         val ha = root.optJSONArray("history") ?: JSONArray()
         for (i in 0 until ha.length()) {
             val o = ha.optJSONObject(i) ?: continue
-            d.history.add(GenItem(o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                o.optString("text"), o.optString("negative"), o.optLong("created", System.currentTimeMillis()),
-                o.optBoolean("favorite", false)))
+            val text = o.optString("text"); val neg = o.optString("negative")
+            val g = GenItem(o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                text, neg, o.optLong("created", System.currentTimeMillis()),
+                o.optBoolean("favorite", false),
+                o.optString("textEs"), o.optString("textEn"), o.optString("negEs"), o.optString("negEn"))
+            // Datos de v1.0–v1.2: se guarda el texto en su idioma; el otro se completa con el glosario al mostrarlo.
+            if (g.textEs.isBlank() && g.textEn.isBlank() && text.isNotBlank()) { if (Lang.detect(text) == "es") g.textEs = text else g.textEn = text }
+            if (g.negEs.isBlank() && g.negEn.isBlank() && neg.isNotBlank()) { if (Lang.detect(neg) == "es") g.negEs = neg else g.negEn = neg }
+            d.history.add(g)
         }
         return d
     }

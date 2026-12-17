@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private lateinit var nav: BottomNavigationView
     private lateinit var backupBtn: Button
+    private lateinit var langBtn: Button
     private var tab = R_LIB
 
     // Biblioteca
@@ -114,6 +115,13 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), dp(10), 0)
         }
         headerRow.addView(header, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        langBtn = btn("🌐 " + CombineState.viewLang.uppercase()) {
+            CombineState.viewLang = if (CombineState.viewLang == "es") "en" else "es"
+            langBtn.text = "🌐 " + CombineState.viewLang.uppercase()
+            toast(if (CombineState.viewLang == "es") "Mostrando en español" else "Mostrando en inglés (English)")
+            render()
+        }
+        headerRow.addView(langBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(6), 0) })
         headerRow.addView(backupBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(headerRow)
         content = FrameLayout(this)
@@ -126,6 +134,7 @@ class MainActivity : Activity() {
             itemTextColor = ColorStateList.valueOf(TEXT)
             labelVisibilityMode = BottomNavigationView.LABEL_VISIBILITY_LABELED
             setOnItemSelectedListener { item ->
+                CombineState.open = false
                 tab = when (item.itemId) {
                     com.arnold.promptsvideo.R.id.nav_lib -> R_LIB
                     com.arnold.promptsvideo.R.id.nav_gen -> R_GEN
@@ -139,7 +148,8 @@ class MainActivity : Activity() {
             }
             // Si se está viendo Respaldo y se toca la pestaña que ya estaba marcada, vuelve a esa pestaña.
             setOnItemReselectedListener {
-                if (tab == R_BACKUP) {
+                if (tab == R_BACKUP || CombineState.open) {
+                    CombineState.open = false
                     tab = tabForNavId(it.itemId)
                     render()
                 }
@@ -273,7 +283,7 @@ class MainActivity : Activity() {
         val sv = ScrollView(this)
         val ll = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(4), dp(12), dp(16))
+            setPadding(dp(12), dp(4), dp(12), dp(90))
         }
         ll.build()
         sv.addView(ll)
@@ -293,6 +303,10 @@ class MainActivity : Activity() {
         if (::backupBtn.isInitialized) backupBtn.background = rounded(if (tab == R_BACKUP) ACCENT else CARD2, 12)
         if (::backupBtn.isInitialized) backupBtn.setTextColor(if (tab == R_BACKUP) Color.parseColor("#0B1A33") else TEXT)
         content.removeAllViews()
+        if (CombineState.open) {
+            content.addView(buildCombiner())
+            return
+        }
         val v = when (tab) {
             R_LIB -> buildLibrary()
             R_GEN -> buildGenerator()
@@ -302,6 +316,18 @@ class MainActivity : Activity() {
             else -> buildBackup()
         }
         content.addView(v)
+        if (CombineState.items.isNotEmpty() && (tab == R_LIB || tab == R_TPL)) {
+            content.addView(selectionBar(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                setMargins(dp(12), 0, dp(12), dp(10))
+            })
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (CombineState.open) { CombineState.open = false; render(); return }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     // ---------- Biblioteca ----------
@@ -316,7 +342,7 @@ class MainActivity : Activity() {
             existing.add(k)
             val allTags = (tags + extraTags).distinctBy { TextUtil.norm(it) }.toMutableList()
             val parts = if (allTags.any { TextUtil.norm(it) == "plantilla" }) mutableListOf(Part(t, Cat.OTROS)) else Splitter.split(t)
-            data.prompts.add(0, Prompt(text = t, tags = allTags, parts = parts))
+            data.prompts.add(0, Prompt(text = t, tags = allTags, parts = parts).also { it.fillLangs() })
             added++
         }
         if (added > 0) save()
@@ -325,7 +351,7 @@ class MainActivity : Activity() {
 
     private fun buildLibrary(): View = scroll {
         addView(tv("Biblioteca · " + data.prompts.size + " prompts", 17f, TEXT, true))
-        addView(tv("Guarda aquí los prompts de imagen a video que ya usaste.", 13f, MUTED))
+        addView(tv("Guarda aquí los prompts que ya usaste. Pégalos en español o en inglés: el otro idioma se completa con el glosario y lo puedes corregir en «Editar».", 13f, MUTED))
         addView(row(
             btn("＋ Pegar prompts", primary = true) { showPasteDialog() },
             btn("Importar archivo") { openFile(REQ_IMPORT_PROMPTS, arrayOf("text/plain", "application/json", "application/octet-stream", "*/*")) }
@@ -349,13 +375,15 @@ class MainActivity : Activity() {
             tags.forEach { t -> chips.add(chip("#" + t, libTag != null && TextUtil.norm(libTag!!) == TextUtil.norm(t)) { libTag = t; render() }) }
             addView(chipRow(chips))
         }
+        addView(chipRow(listOf(selectChip(CombineState.selectLib) { CombineState.selectLib = !CombineState.selectLib; render() })))
+        if (CombineState.selectLib) addView(tv("Toca los prompts en el orden en que quieres unirlos.", 12f, GOLD))
         val listHolder = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         addView(listHolder)
         refreshList = {
             listHolder.removeAllViews()
             val q = TextUtil.norm(libSearch)
             val shown = data.prompts.filter { p ->
-                (q.isEmpty() || TextUtil.norm(p.text).contains(q) || p.tags.any { TextUtil.norm(it).contains(q) }) &&
+                (q.isEmpty() || TextUtil.norm(p.text).contains(q) || TextUtil.norm(p.textEs).contains(q) || TextUtil.norm(p.textEn).contains(q) || p.tags.any { TextUtil.norm(it).contains(q) }) &&
                     (libTag == null || p.tags.any { TextUtil.norm(it) == TextUtil.norm(libTag!!) })
             }
             if (shown.isEmpty()) listHolder.addView(tv(if (data.prompts.isEmpty()) "Todavía no hay prompts. Toca «Pegar prompts» para empezar." else "No hay resultados.", 14f, MUTED).apply { setPadding(0, dp(16), 0, 0) })
@@ -368,7 +396,14 @@ class MainActivity : Activity() {
 
     private fun promptCard(p: Prompt): View {
         val c = card()
-        c.addView(tv(p.text, 15f))
+        val lang = CombineState.viewLang
+        val key = (if (p.isTemplate()) "libt:" else "lib:") + p.id
+        val sel = CombineState.index(key)
+        markSelected(c, sel >= 0)
+        if (sel >= 0) c.addView(tv(orderBadge(sel + 1) + " elegido para combinar", 13f, ACCENT2, true))
+        val shown = p.textOf(lang)
+        c.addView(tv(if (p.isTemplate() && shown.length > 400 && p.id !in expanded) shown.take(400) + "…" else shown, 15f))
+        if (p.isAuto(lang)) c.addView(tv("Traducción aproximada con el glosario · corrígela en «Editar»", 11f, GOLD))
         if (p.tags.isNotEmpty()) c.addView(tv(p.tags.joinToString("  ") { "#" + it }, 13f, ACCENT).apply { setPadding(0, dp(4), 0, 0) })
         val isOpen = p.id in expanded
         val partsToggle = tv((if (isOpen) "▾ " else "▸ ") + "Partes (" + p.parts.size + ") · toca una parte para cambiarla", 13f, ACCENT2)
@@ -405,9 +440,19 @@ class MainActivity : Activity() {
             val add = tv("＋ Agregar parte", 13f, ACCENT).apply { setPadding(0, dp(6), 0, dp(4)); setOnClickListener { editPartDialog(p, -1) } }
             c.addView(add)
         }
+        if (CombineState.selectLib) {
+            c.setOnClickListener { CombineState.toggle(libItem(p)); render() }
+            c.addView(btn(if (sel >= 0) "✓ Elegido " + orderBadge(sel + 1) + " · tocar para quitar" else "＋ Elegir para combinar", primary = sel < 0) {
+                CombineState.toggle(libItem(p)); render()
+            })
+        }
+        c.addView(row(
+            btn("Copiar ES", primary = true) { copy(p.full("es")) },
+            btn("Copiar EN", primary = true) { copy(p.full("en")) }
+        ))
         c.addView(row(
             btn(if (p.favorite) "★" else "☆", color = GOLD) { p.favorite = !p.favorite; save(); render() },
-            btn("Copiar") { copy(p.text) },
+            btn("Compartir") { share(p.full(lang)) },
             btn("Editar") { editPromptDialog(p) },
             btn("Borrar", color = DANGER) { confirmDeletePrompt(p) },
             weights = true
@@ -415,8 +460,12 @@ class MainActivity : Activity() {
         return c
     }
 
+    private fun libItem(p: Prompt) = Combiner.Item((if (p.isTemplate()) "libt:" else "lib:") + p.id,
+        p.textOf("es").replace("\n", " ").let { if (it.length > 60) it.take(60) + "…" else it },
+        p.textOf("es"), p.textOf("en"), p.negOf("es"), p.negOf("en"))
+
     private fun showPasteDialog() {
-        val text = edit("Pega uno o varios prompts.\nSepara varios prompts con una línea en blanco.")
+        val text = edit("Pega uno o varios prompts, en español o en inglés.\nSepara varios prompts con una línea en blanco.")
         text.minLines = 6
         val tags = edit("Etiquetas (opcional), separadas por coma. Ej.: playa, noche", multi = false)
         AlertDialog.Builder(this)
@@ -434,8 +483,18 @@ class MainActivity : Activity() {
     }
 
     private fun editPromptDialog(p: Prompt) {
-        val text = edit("Prompt", p.text)
-        text.minLines = 4
+        val es = edit("Texto en español", p.textEs)
+        es.minLines = 3
+        val en = edit("Text in English", p.textEn)
+        en.minLines = 3
+        val fillEn = btn("Completar inglés desde el español (glosario)") {
+            val s = es.text.toString().trim()
+            if (s.isEmpty()) toast("Primero escribe el texto en español") else en.setText(Glossary.toEnglish(s))
+        }
+        val fillEs = btn("Completar español desde el inglés (glosario)") {
+            val s = en.text.toString().trim()
+            if (s.isEmpty()) toast("Primero escribe el texto en inglés") else es.setText(Glossary.toSpanish(s))
+        }
         val tags = edit("Etiquetas, separadas por coma", p.tags.joinToString(", "), multi = false)
         val resplit = CheckBox(this).apply {
             this.text = "Volver a separar en partes automáticamente"
@@ -444,10 +503,15 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Editar prompt")
-            .setView(dialogBox(text, tags, resplit))
+            .setView(ScrollView(this).apply { addView(dialogBox(tv("Español", 13f, MUTED), es, fillEs, tv("English", 13f, MUTED), en, fillEn, tags, resplit)) })
             .setPositiveButton("Guardar") { _, _ ->
-                val newText = text.text.toString().trim()
-                if (newText.isEmpty()) { toast("El prompt no puede quedar vacío"); return@setPositiveButton }
+                val newEs = es.text.toString().trim()
+                val newEn = en.text.toString().trim()
+                if (newEs.isEmpty() && newEn.isEmpty()) { toast("El prompt no puede quedar vacío"); return@setPositiveButton }
+                val wasEn = Lang.detect(p.text) == "en" || p.isTemplate()
+                val newText = if (wasEn) newEn.ifEmpty { newEs } else newEs.ifEmpty { newEn }
+                p.textEs = newEs
+                p.textEn = newEn
                 val changed = newText != p.text
                 p.text = newText
                 p.tags = parseTags(tags.text.toString())
@@ -600,13 +664,17 @@ class MainActivity : Activity() {
 
     private fun resultCard(item: GenItem): View {
         val c = card()
-        c.addView(tv(item.text, 15f))
-        if (item.negative.isNotBlank()) c.addView(tv("Negativo: " + item.negative, 13f, DANGER).apply { setPadding(0, dp(4), 0, 0) })
+        val lang = CombineState.viewLang
+        c.addView(tv(item.textOf(lang), 15f))
+        if (item.negative.isNotBlank()) c.addView(tv((if (lang == "en") "Negative prompt: " else "Prompt negativo: ") + item.negOf(lang), 13f, DANGER).apply { setPadding(0, dp(4), 0, 0) })
         val fav = findHistory(item)?.favorite ?: item.favorite
         val saved = inLibrary(item.text)
         c.addView(row(
-            btn("Copiar", primary = true) { copy(item.fullText()) },
-            btn("Compartir") { share(item.fullText()) },
+            btn("Copiar ES", primary = true) { copy(item.full("es")) },
+            btn("Copiar EN", primary = true) { copy(item.full("en")) }
+        ))
+        c.addView(row(
+            btn("Compartir") { share(item.full(lang)) },
             btn(if (fav) "★" else "☆", color = GOLD) {
                 val h = findHistory(item)
                 if (h != null) h.favorite = !h.favorite else { item.favorite = !item.favorite; data.history.add(0, item) }
@@ -618,9 +686,13 @@ class MainActivity : Activity() {
             if (saved) { toast("Ya está en la biblioteca"); return@btn }
             val n = addPrompts(listOf(item.text to emptyList()), emptyList())
             // conservar negativo como parte
-            if (n > 0 && item.negative.isNotBlank()) {
-                data.prompts.firstOrNull { TextUtil.normalizePrompt(it.text) == TextUtil.normalizePrompt(item.text) }
-                    ?.parts?.add(Part(item.negative, Cat.NEGATIVO))
+            val sp = if (n > 0) data.prompts.firstOrNull { TextUtil.normalizePrompt(it.text) == TextUtil.normalizePrompt(item.text) } else null
+            if (sp != null) {
+                sp.textEs = item.textOf("es"); sp.textEn = item.textOf("en")
+                if (item.negative.isNotBlank()) {
+                    sp.parts.add(Part(item.negative, Cat.NEGATIVO))
+                    sp.negEs = item.negOf("es"); sp.negEn = item.negOf("en")
+                }
                 save()
             }
             toast(if (n > 0) "Guardado en la biblioteca" else "Ya estaba en la biblioteca")
@@ -693,7 +765,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancelar", null).show()
         })
         addView(tv("La app funciona sin internet y no usa inteligencia artificial. Nada sale de tu teléfono salvo lo que tú copies, compartas o exportes.", 12f, MUTED).apply { setPadding(0, dp(16), 0, 0) })
-        addView(tv("Mezclador de Prompts 1.0", 12f, MUTED))
+        addView(tv("Mezclador de Prompts 1.3", 12f, MUTED))
     }
 
     private var backupReplace = false

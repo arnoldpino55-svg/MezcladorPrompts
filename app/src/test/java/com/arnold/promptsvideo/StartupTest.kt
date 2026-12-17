@@ -64,12 +64,12 @@ class StartupTest {
 
     @Test fun bundledTemplatesJsonLoads() {
         val cat = TplCatalog.parse(File("src/main/assets/plantillas.json").readText())
-        assertEquals(25, cat.prompts.size)
-        cat.prompts.forEach { assertTrue(it.id, it.text.isNotBlank()) }
+        assertEquals(37, cat.prompts.size)
+        cat.prompts.forEach { assertTrue(it.id, it.text.isNotBlank()); assertTrue(it.id, it.textEs.isNotBlank()) }
         // carga sobre datos antiguos (versión 1.0) sin perder nada
         val d = Store.fromJson("""{"app":"MezcladorPrompts","version":1,"seeded":true,"prompts":[{"id":"a","text":"Mi prompt guardado, wide shot","tags":["mio"],"favorite":true}],"history":[{"id":"h","text":"Generado","negative":"","favorite":false}]}""")
         assertTrue(Store.addTemplates(d, cat))
-        assertEquals(1 + 25, d.prompts.size)
+        assertEquals(1 + 37, d.prompts.size)
         assertTrue(d.prompts.first().favorite)
         assertEquals(1, d.history.size)
     }

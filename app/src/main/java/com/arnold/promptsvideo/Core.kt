@@ -33,17 +33,49 @@ data class Prompt(
     var tags: MutableList<String> = mutableListOf(),
     var parts: MutableList<Part> = mutableListOf(),
     var created: Long = System.currentTimeMillis(),
-    var favorite: Boolean = false
-)
+    var favorite: Boolean = false,
+    /** Versión en español (vacío = se rellena con el glosario al mostrar). */
+    var textEs: String = "",
+    /** Versión en inglés (vacío = se rellena con el glosario al mostrar). */
+    var textEn: String = "",
+    /** Negativo aparte (solo plantillas). */
+    var negEs: String = "",
+    var negEn: String = ""
+) {
+    /** Si no tiene ningún idioma guardado, guarda el texto en el idioma detectado. */
+    fun fillLangs() {
+        if (textEs.isBlank() && textEn.isBlank() && text.isNotBlank()) {
+            if (Lang.detect(text) == "es") textEs = text else textEn = text
+        }
+    }
+    fun textOf(lang: String): String = (if (lang == "en") textEn else textEs).ifBlank { Glossary.to(lang, text) }
+    /** true si el idioma pedido no está guardado y se muestra traducido con el glosario. */
+    fun isAuto(lang: String): Boolean = (if (lang == "en") textEn else textEs).isBlank() && Lang.detect(text) != lang
+    fun negOf(lang: String): String = (if (lang == "en") negEn else negEs).ifBlank { if (lang == "en") Glossary.to("en", negEs) else Glossary.to("es", negEn) }
+    fun full(lang: String): String {
+        val n = negOf(lang)
+        return if (n.isBlank()) textOf(lang) else textOf(lang) + "\n\n" + (if (lang == "en") "Negative prompt: " else "Prompt negativo: ") + n
+    }
+}
 
 data class GenItem(
     var id: String = UUID.randomUUID().toString(),
     var text: String = "",
     var negative: String = "",
     var created: Long = System.currentTimeMillis(),
-    var favorite: Boolean = false
+    var favorite: Boolean = false,
+    var textEs: String = "",
+    var textEn: String = "",
+    var negEs: String = "",
+    var negEn: String = ""
 ) {
     fun fullText(): String = if (negative.isBlank()) text else text + "\nNegative prompt: " + negative
+    fun textOf(lang: String): String = (if (lang == "en") textEn else textEs).ifBlank { Glossary.to(lang, text) }
+    fun negOf(lang: String): String = (if (lang == "en") negEn else negEs).ifBlank { Glossary.to(lang, negative) }
+    fun full(lang: String): String {
+        val n = negOf(lang)
+        return if (n.isBlank()) textOf(lang) else textOf(lang) + "\n" + (if (lang == "en") "Negative prompt: " else "Prompt negativo: ") + n
+    }
 }
 
 class AppData {
